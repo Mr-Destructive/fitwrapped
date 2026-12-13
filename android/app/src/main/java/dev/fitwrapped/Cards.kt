@@ -163,6 +163,11 @@ fun buildCards(s: WrappedStats, placeName: String?): List<CardSpec> {
             Headline("Every step you took, unwrapped.", 26.sp)
             Gap(20)
             Body("${s.range.start.pretty()} – ${s.range.endExclusive.minusDays(1).pretty()}")
+            if (s.historyLimited) {
+                val first = s.days.firstOrNull { it.hasData }?.date
+                Gap(14)
+                Body("Health Connect only shared data from ${first?.pretty() ?: "the last 30 days"} on this phone, so this covers ${s.trackedDays} days.", Orange)
+            }
             Spacer(Modifier.weight(1f))
             Body("Tap to begin →", Ink)
         }

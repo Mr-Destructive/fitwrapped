@@ -67,6 +67,7 @@ data class WrappedStats(
     val hotspot: Hotspot?,
     val sources: Set<String>,
     val more: Insights,
+    val historyLimited: Boolean = false,
 )
 
 fun computeStats(data: YearData, goal: Long = 10_000): WrappedStats {
@@ -176,6 +177,7 @@ fun computeStats(data: YearData, goal: Long = 10_000): WrappedStats {
         hotspot = findHotspot(walks),
         sources = data.sources,
         more = computeInsights(data, tracked, walks, pacedWalks, goal, totalSteps),
+        historyLimited = data.historyLimited,
     )
 }
 

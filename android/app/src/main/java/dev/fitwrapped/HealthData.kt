@@ -85,6 +85,8 @@ data class YearData(
     val routeAccess: RouteAccess,
     val sessionsNeedingRouteConsent: Int,
     val sources: Set<String>,
+    /** True when only ~30 days before first access are readable. */
+    val historyLimited: Boolean = false,
 )
 
 /** Loads one range of data from Health Connect. All processing stays on the device. */
@@ -217,6 +219,7 @@ class HealthRepository(private val client: HealthConnectClient) {
             routeAccess = if (READ_ROUTES_PERMISSION in granted) RouteAccess.GRANTED else RouteAccess.NOT_GRANTED,
             sessionsNeedingRouteConsent = consentNeeded,
             sources = sources,
+            historyLimited = HISTORY_PERMISSION !in granted,
         )
     }
 

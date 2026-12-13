@@ -130,10 +130,18 @@ private fun MainFlow(client: HealthConnectClient) {
     val context = LocalContext.current
     var launchedAt by remember { mutableStateOf(0L) }
     var showSettingsHint by remember { mutableStateOf(false) }
+    // Older Health Connect versions can't grant data older than 30 days at all.
+    val historySupported = remember {
+        runCatching {
+            client.features.getFeatureStatus(androidx.health.connect.client.HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY) ==
+                androidx.health.connect.client.HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+        }.getOrDefault(false)
+    }
+    fun missingAccess() = STEPS_PERMISSION !in granted || (historySupported && HISTORY_PERMISSION !in granted)
     val launcher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { result ->
         scope.launch {
             granted = repo.grantedPermissions()
-            val stillMissing = STEPS_PERMISSION !in granted || HISTORY_PERMISSION !in granted
+            val stillMissing = missingAccess()
             // Health Connect silently skips the prompt after earlier denials; the result then comes back
             // almost instantly. In that case go straight to the app's Health Connect settings page.
             val promptSkipped = System.currentTimeMillis() - launchedAt < 800
@@ -145,7 +153,7 @@ private fun MainFlow(client: HealthConnectClient) {
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
         scope.launch {
             granted = repo.grantedPermissions()
-            if (STEPS_PERMISSION in granted && HISTORY_PERMISSION in granted) showSettingsHint = false
+            if (!missingAccess()) showSettingsHint = false
         }
         onPauseOrDispose { }
     }
@@ -181,6 +189,7 @@ private fun MainFlow(client: HealthConnectClient) {
             onGrant = ::requestAccess,
             onOpenSettings = { openHealthConnectSettings(context) },
             showSettingsHint = showSettingsHint,
+            historySupported = historySupported,
             onGo = ::generate,
             onDemo = { screen = Screen.Wrapped(computeStats(demoYearData())) },
             onDataCheck = {
@@ -221,12 +230,14 @@ private fun StartScreen(
     onGrant: () -> Unit,
     onOpenSettings: () -> Unit,
     showSettingsHint: Boolean,
+    historySupported: Boolean,
     onGo: () -> Unit,
     onDemo: () -> Unit,
     onDataCheck: () -> Unit,
 ) {
     val hasSteps = STEPS_PERMISSION in granted
     var picking by remember { mutableStateOf(false) }
+    var showUnsupported by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 28.dp, vertical = 16.dp)) {
       Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
         Spacer(Modifier.height(24.dp))
@@ -275,11 +286,24 @@ private fun StartScreen(
         AccessLine("Distance", DISTANCE_PERMISSION in granted)
         AccessLine("Workouts & walks", EXERCISE_PERMISSION in granted)
         AccessLine("Calories", CALORIES_PERMISSION in granted)
-        AccessLine("Past data (older than 30 days)", HISTORY_PERMISSION in granted, onFix = if (hasSteps) onOpenSettings else null)
+        if (historySupported) {
+            AccessLine("Past data (older than 30 days)", HISTORY_PERMISSION in granted, onFix = if (hasSteps) onOpenSettings else null)
+        } else {
+            AccessLine("Past data — not supported by this phone yet", false, onFix = { showUnsupported = !showUnsupported }, fixLabel = "Why?")
+        }
         AccessLine("Walk routes (for your map)", READ_ROUTES_PERMISSION in granted)
         Spacer(Modifier.height(12.dp))
       }
-        if (showSettingsHint) {
+        if (showUnsupported && !historySupported) {
+            InfoBox(
+                "Only the last 30 days are readable",
+                "Your phone's Health Connect is too old to share data older than 30 days with any app, so there's " +
+                    "no \"Access past data\" switch to turn on. Your older Google Fit data is still there.\n\n" +
+                    "To fix it, update Health Connect, then restart the phone:\n" +
+                    "• Android 14 or newer: Settings → Security & privacy → System & updates → Google Play system update\n" +
+                    "• Android 13 or older: update the Health Connect app in the Play Store",
+            )
+        } else if (showSettingsHint) {
             Column(
                 Modifier.fillMaxWidth().padding(bottom = 10.dp)
                     .background(Color(0x1FFFFFFF), androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
@@ -319,14 +343,14 @@ private fun StartScreen(
 }
 
 @Composable
-private fun AccessLine(label: String, ok: Boolean, required: Boolean = false, onFix: (() -> Unit)? = null) {
+private fun AccessLine(label: String, ok: Boolean, required: Boolean = false, onFix: (() -> Unit)? = null, fixLabel: String = "Turn on") {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(if (ok) "✓" else "○", color = if (ok) Green else InkDim, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.padding(start = 10.dp))
         Text(label + if (required && !ok) " (required)" else "", color = if (ok) Ink else InkDim, fontSize = 14.sp, modifier = Modifier.weight(1f))
         if (!ok && onFix != null) {
             Text(
-                "Turn on", color = Violet, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                fixLabel, color = Violet, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.clickable(onClick = onFix).padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
@@ -403,5 +427,18 @@ private fun RangePickerDialog(onDismiss: () -> Unit, onPicked: (DateRange) -> Un
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     ) {
         androidx.compose.material3.DateRangePicker(state, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun InfoBox(title: String, text: String) {
+    Column(
+        Modifier.fillMaxWidth().padding(bottom = 10.dp)
+            .background(Color(0x1FFFFFFF), androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+            .padding(14.dp)
+    ) {
+        Text(title, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(4.dp))
+        Text(text, color = InkDim, fontSize = 13.sp, lineHeight = 18.sp)
     }
 }
