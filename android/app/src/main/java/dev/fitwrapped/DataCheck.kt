@@ -97,10 +97,11 @@ suspend fun runProbe(client: HealthConnectClient, onProgress: (String) -> Unit):
         if (HealthPermission.getReadPermission(ExerciseSessionRecord::class) in granted) add(ExerciseSessionRecord.EXERCISE_DURATION_TOTAL)
     }
     sb.appendLine("== Monthly coverage (last $MONTHS_TO_SCAN months) ==")
-    sb.appendLine("month    days_w_steps  steps        km      exercise_min  sources")
+    sb.appendLine("month    agg_days  raw_days  steps        km      exercise_min  sources")
     val thisMonth = YearMonth.now()
     val allSources = sortedSetOf<String>()
     var totalDaysWithSteps = 0
+    var totalRawDays = 0
     var totalDays = 0
     for (i in MONTHS_TO_SCAN - 1 downTo 0) {
         val ym = thisMonth.minusMonths(i)
@@ -115,6 +116,18 @@ suspend fun runProbe(client: HealthConnectClient, onProgress: (String) -> Unit):
                     timeRangeSlicer = Period.ofDays(1),
                 )
             )
+            val rawDays = runCatching {
+                val set = HashSet<LocalDate>()
+                var token: String? = null
+                do {
+                    val resp = client.readRecords(
+                        ReadRecordsRequest(StepsRecord::class, TimeRangeFilter.between(start, end), pageSize = 5000, pageToken = token)
+                    )
+                    resp.records.forEach { if (it.count > 0) set += it.startTime.atZone(zone).toLocalDate() }
+                    token = resp.pageToken
+                } while (!token.isNullOrEmpty())
+                set.size
+            }.getOrDefault(-1)
             var daysWithSteps = 0
             var steps = 0L
             var meters = 0.0
@@ -130,12 +143,13 @@ suspend fun runProbe(client: HealthConnectClient, onProgress: (String) -> Unit):
             }
             val dayCount = Duration.between(start, end).toDays().toInt()
             totalDaysWithSteps += daysWithSteps
+            if (rawDays > 0) totalRawDays += rawDays
             totalDays += dayCount
             allSources += sources
             sb.appendLine(
-                "%-8s %3d/%-3d       %-12d %-7.1f %-13d %s".format(
+                "%-8s %3d/%-3d   %3d       %-12d %-7.1f %-13d %s".format(
                     ym.format(DateTimeFormatter.ofPattern("yyyy-MM")),
-                    daysWithSteps, dayCount, steps, meters / 1000, exercise.toMinutes(),
+                    daysWithSteps, dayCount, rawDays, steps, meters / 1000, exercise.toMinutes(),
                     sources.joinToString(",")
                 )
             )
@@ -145,7 +159,7 @@ suspend fun runProbe(client: HealthConnectClient, onProgress: (String) -> Unit):
     }
     sb.appendLine()
     sb.appendLine("== Summary ==")
-    sb.appendLine("Days with steps: $totalDaysWithSteps / $totalDays")
+    sb.appendLine("Days with steps: $totalRawDays raw, $totalDaysWithSteps via aggregate, of $totalDays")
     sb.appendLine("All sources: ${allSources.joinToString(", ").ifEmpty { "none" }}")
     return sb.toString()
 }

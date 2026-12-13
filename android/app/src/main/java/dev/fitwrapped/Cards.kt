@@ -181,7 +181,7 @@ fun buildCards(s: WrappedStats, placeName: String?): List<CardSpec> {
             Text("steps", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Gap(26)
             StatRow("Days with Fit data", "${s.trackedDays} / ${s.totalDays}", Green)
-            StatRow("Distance covered", km(s.totalDistanceKm), Green)
+            if (s.totalDistanceKm > 0) StatRow("Distance covered", km(s.totalDistanceKm), Green)
             if (s.walkCount > 0) {
                 StatRow("Recorded walks", fmtInt(s.walkCount.toLong()), Green)
                 StatRow("Time on recorded walks", fmtDuration(s.walkMinutes), Green)

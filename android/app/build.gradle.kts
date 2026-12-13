@@ -20,8 +20,8 @@ android {
         applicationId = "dev.fitwrapped"
         minSdk = 28
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.2.2-beta"
+        versionCode = 5
+        versionName = "0.2.3-beta"
     }
 
     signingConfigs {
@@ -36,6 +36,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Separate package so its test data counts as "another app's" data for the release build.
+            applicationIdSuffix = ".debug"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

@@ -9,7 +9,6 @@ import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
-import androidx.health.connect.client.request.AggregateGroupByDurationRequest
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
@@ -101,78 +100,89 @@ class HealthRepository(private val client: HealthConnectClient) {
         val hasExercise = EXERCISE_PERMISSION in granted
         val hasCalories = CALORIES_PERMISSION in granted
 
-        // 1. Daily totals, one request per month (Health Connect dedupes across apps).
+        val rangeFilter = TimeRangeFilter.between(
+            range.start.atStartOfDay(zone).toInstant(),
+            range.endExclusive.atStartOfDay(zone).toInstant(),
+        )
+        val sources = sortedSetOf<String>()
+
+        // 1. Raw records. These are the source of truth: Health Connect's aggregate API can
+        //    silently leave out data (e.g. apps missing from its priority list), so we never rely on it alone.
+        //    When several apps recorded the same day (phone + watch), use the app with the most steps that day.
+        onProgress("Reading your steps…")
+        val rawSteps = runCatching { readAll(StepsRecord::class, rangeFilter) }.getOrDefault(emptyList())
+        val stepsByDayOrigin = HashMap<LocalDate, HashMap<String, Long>>()
+        for (r in rawSteps) {
+            val d = r.startTime.atZone(zone).toLocalDate()
+            val m = stepsByDayOrigin.getOrPut(d) { HashMap() }
+            m[r.metadata.dataOrigin.packageName] = (m[r.metadata.dataOrigin.packageName] ?: 0L) + r.count
+        }
+        val dayOrigin = stepsByDayOrigin.mapValues { (_, m) -> m.maxBy { it.value }.key }
+        dayOrigin.values.toSet().forEach { sources += appName(it) }
+        val steps = rawSteps.filter { it.metadata.dataOrigin.packageName == dayOrigin[it.startTime.atZone(zone).toLocalDate()] }
+
+        val rawDistance = if (hasDistance) {
+            onProgress("Measuring distances…")
+            runCatching { readAll(DistanceRecord::class, rangeFilter) }.getOrDefault(emptyList())
+        } else emptyList()
+        val distByDayOrigin = HashMap<LocalDate, HashMap<String, Double>>()
+        for (r in rawDistance) {
+            val d = r.startTime.atZone(zone).toLocalDate()
+            val m = distByDayOrigin.getOrPut(d) { HashMap() }
+            m[r.metadata.dataOrigin.packageName] = (m[r.metadata.dataOrigin.packageName] ?: 0.0) + r.distance.inMeters
+        }
+        val distOrigin = distByDayOrigin.mapValues { (_, m) -> m.maxBy { it.value }.key }
+        val distances = rawDistance.filter { it.metadata.dataOrigin.packageName == distOrigin[it.startTime.atZone(zone).toLocalDate()] }
+
+        // 2. Aggregates as a second opinion (and for calories). Per day we keep whichever is larger.
         val dailyMetrics = buildSet<AggregateMetric<*>> {
             add(StepsRecord.COUNT_TOTAL)
             if (hasDistance) add(DistanceRecord.DISTANCE_TOTAL)
             if (hasCalories) add(TotalCaloriesBurnedRecord.ENERGY_TOTAL)
         }
-        val byDate = HashMap<LocalDate, DayStat>()
-        val sources = sortedSetOf<String>()
+        val agg = HashMap<LocalDate, Triple<Long, Double, Double>>()
         for ((from, to) in monthChunks(range)) {
             onProgress("Reading ${from.month.name.lowercase().replaceFirstChar { it.uppercase() }} ${from.year}…")
-            val groups = client.aggregateGroupByPeriod(
-                AggregateGroupByPeriodRequest(
-                    metrics = dailyMetrics,
-                    timeRangeFilter = TimeRangeFilter.between(from.atStartOfDay(), to.atStartOfDay()),
-                    timeRangeSlicer = Period.ofDays(1),
+            val groups = runCatching {
+                client.aggregateGroupByPeriod(
+                    AggregateGroupByPeriodRequest(
+                        metrics = dailyMetrics,
+                        timeRangeFilter = TimeRangeFilter.between(from.atStartOfDay(), to.atStartOfDay()),
+                        timeRangeSlicer = Period.ofDays(1),
+                    )
                 )
-            )
+            }.getOrDefault(emptyList())
             for (g in groups) {
-                val steps = g.result[StepsRecord.COUNT_TOTAL] ?: 0L
-                val dist = g.result[DistanceRecord.DISTANCE_TOTAL]?.inMeters ?: 0.0
-                val kcal = g.result[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories ?: 0.0
                 g.result.dataOrigins.forEach { sources += appName(it.packageName) }
-                val date = g.startTime.toLocalDate()
-                byDate[date] = DayStat(date, steps, dist, kcal, hasData = steps > 0)
+                agg[g.startTime.toLocalDate()] = Triple(
+                    g.result[StepsRecord.COUNT_TOTAL] ?: 0L,
+                    g.result[DistanceRecord.DISTANCE_TOTAL]?.inMeters ?: 0.0,
+                    g.result[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories ?: 0.0,
+                )
             }
         }
         val days = generateSequence(range.start) { it.plusDays(1) }
             .takeWhile { it < range.endExclusive }
-            .map { byDate[it] ?: DayStat(it, 0, 0.0, 0.0, false) }
+            .map { d ->
+                val a = agg[d]
+                val rawS = stepsByDayOrigin[d]?.get(dayOrigin[d]) ?: 0L
+                val rawD = distByDayOrigin[d]?.get(distOrigin[d]) ?: 0.0
+                val st = maxOf(rawS, a?.first ?: 0L)
+                DayStat(d, st, maxOf(rawD, a?.second ?: 0.0), a?.third ?: 0.0, hasData = st > 0)
+            }
             .toList()
 
-        // 2. Steps by hour of day.
+        // 3. Steps by hour of day, from the same per-day records.
         onProgress("Finding your daily rhythm…")
         val stepsByHour = LongArray(24)
         val byWeekdayHour = Array(7) { LongArray(24) }
-        for ((from, to) in monthChunks(range)) {
-            val groups = client.aggregateGroupByDuration(
-                AggregateGroupByDurationRequest(
-                    metrics = setOf(StepsRecord.COUNT_TOTAL),
-                    timeRangeFilter = TimeRangeFilter.between(
-                        from.atStartOfDay(zone).toInstant(), to.atStartOfDay(zone).toInstant()
-                    ),
-                    timeRangeSlicer = Duration.ofHours(1),
-                )
-            )
-            for (g in groups) {
-                val steps = g.result[StepsRecord.COUNT_TOTAL] ?: continue
-                val t = g.startTime.atZone(zone)
-                stepsByHour[t.hour] += steps
-                byWeekdayHour[t.dayOfWeek.value - 1][t.hour] += steps
-            }
+        for (r in steps) {
+            val t = r.startTime.atZone(zone)
+            stepsByHour[t.hour] += r.count
+            byWeekdayHour[t.dayOfWeek.value - 1][t.hour] += r.count
         }
 
-        val rangeFilter = TimeRangeFilter.between(
-            range.start.atStartOfDay(zone).toInstant(),
-            range.endExclusive.atStartOfDay(zone).toInstant(),
-        )
-
-        // 3. Raw step + distance records from the main source: on-your-feet time and per-walk totals.
         onProgress("Counting time on your feet…")
-        val rawSteps = runCatching { readAll(StepsRecord::class, rangeFilter) }.getOrDefault(emptyList())
-        val mainStepSource = rawSteps.groupBy { it.metadata.dataOrigin.packageName }
-            .maxByOrNull { (_, recs) -> recs.sumOf { it.count } }?.key
-        val steps = rawSteps.filter { it.metadata.dataOrigin.packageName == mainStepSource }
-        val rawDistance = if (hasDistance) {
-            onProgress("Measuring distances…")
-            runCatching { readAll(DistanceRecord::class, rangeFilter) }.getOrDefault(emptyList())
-        } else emptyList()
-        val mainDistSource = rawDistance.groupBy { it.metadata.dataOrigin.packageName }
-            .maxByOrNull { (_, recs) -> recs.sumOf { it.distance.inMeters } }?.key
-        val distances = rawDistance.filter { it.metadata.dataOrigin.packageName == mainDistSource }
-
         val moving = HashMap<LocalDate, Double>()
         for (r in steps) {
             if (r.count <= 0) continue
