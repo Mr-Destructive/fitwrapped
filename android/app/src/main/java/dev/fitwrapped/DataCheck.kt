@@ -1,4 +1,4 @@
-package dev.fitwrapped.probe
+package dev.fitwrapped
 
 import android.os.Build
 import androidx.health.connect.client.HealthConnectClient
@@ -24,17 +24,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.reflect.KClass
 
-/** Read permissions this probe asks for. Only steps is strictly needed. */
-val READ_PERMISSIONS: Set<String> = setOf(
-    HealthPermission.getReadPermission(StepsRecord::class),
-    HealthPermission.getReadPermission(DistanceRecord::class),
-    HealthPermission.getReadPermission(ExerciseSessionRecord::class),
-    HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class),
-    HealthPermission.getReadPermission(HeartRateRecord::class),
-    HealthPermission.getReadPermission(SleepSessionRecord::class),
-)
-const val HISTORY_PERMISSION = HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY
-
 private const val MONTHS_TO_SCAN = 24L
 
 private data class Probe(val label: String, val type: KClass<out Record>)
@@ -59,7 +48,7 @@ suspend fun runProbe(client: HealthConnectClient, onProgress: (String) -> Unit):
     val now = Instant.now()
     val granted = client.permissionController.getGrantedPermissions()
 
-    sb.appendLine("FitWrapped Probe report v0.1")
+    sb.appendLine("FitWrapped data check")
     sb.appendLine("Generated: ${LocalDate.now()}")
     sb.appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
 

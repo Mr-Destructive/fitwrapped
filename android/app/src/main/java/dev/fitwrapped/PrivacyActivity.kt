@@ -1,4 +1,4 @@
-package dev.fitwrapped.probe
+package dev.fitwrapped
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -27,12 +27,11 @@ class PrivacyActivity : ComponentActivity() {
                     ) {
                         Text("Privacy", style = MaterialTheme.typography.headlineSmall)
                         Text(
-                            "\nFitWrapped Probe reads your steps, distance, workouts, calories, heart rate " +
-                                "and sleep from Health Connect only to count how many days of data exist " +
-                                "and how far back they go.\n\n" +
+                            "\nFitWrapped reads your steps, distance, workouts, walk routes and calories from " +
+                                "Health Connect to build your year-in-review.\n\n" +
                                 "All processing happens on your phone. The app has no internet permission " +
-                                "and sends nothing anywhere. The report is only shared if you tap " +
-                                "\"Share report\" and pick where to send it.\n\n" +
+                                "and sends nothing anywhere. Images and reports are only shared if you tap " +
+                                "Share and pick where to send them.\n\n" +
                                 "You can revoke access at any time in Health Connect settings.",
                             style = MaterialTheme.typography.bodyMedium,
                         )

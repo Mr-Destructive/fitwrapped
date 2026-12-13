@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FitWrapped</title>
+<meta name="description" content="A Wrapped-style year in review for your walking, made on your phone.">
+<meta name="theme-color" content="#07060F">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%237C5CFF'/%3E%3Cstop offset='1' stop-color='%23FF5C8A'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='108' height='108' rx='30' fill='url(%23g)'/%3E%3Cpath d='M33 42L42.5 68L54 47L65.5 68L75 42' fill='none' stroke='white' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='33' cy='42' r='5.5' fill='white'/%3E%3Ccircle cx='75' cy='36' r='6' fill='none' stroke='white' stroke-width='3.2'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --ink: #F5F7FB; --dim: #AEB6C8; --rule: rgba(255,255,255,.2); --tile: rgba(255,255,255,.08);
+    --violet: #A98BFF; --green: #39D353; --blue: #4CB2FF; --orange: #FF8A3D; --pink: #FF5C8A; --yellow: #FFD43B; --teal: #2EE6C5;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html { background: #050509; scroll-snap-type: y mandatory; }
+  body { font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+  header {
+    position: fixed; inset: 0 0 auto 0; z-index: 5; display: flex; align-items: center; gap: 10px;
+    padding: 12px 18px; background: linear-gradient(#050509 60%, transparent);
+  }
+  header b { font-weight: 900; letter-spacing: -.3px; }
+  header span { color: var(--dim); font-size: 13px; }
+  header a { margin-left: auto; color: var(--dim); font-size: 13px; text-decoration: none; }
+  main { padding: 64px 12px 24px; display: grid; gap: 16px; justify-items: center; }
+  section {
+    scroll-snap-align: center; width: min(100%, 420px); min-height: min(86vh, 746px);
+    border-radius: 22px; padding: 30px 24px 52px; position: relative; overflow: hidden;
+    display: flex; flex-direction: column;
+  }
+  section::after {
+    content: "FitWrapped · " attr(data-label); position: absolute; left: 24px; bottom: 16px;
+    font-size: 11px; color: var(--dim); font-weight: 700;
+  }
+  .k { text-transform: uppercase; letter-spacing: 1.6px; font-size: 12px; font-weight: 700; color: var(--dim); }
+  .hero { font-size: clamp(48px, 16vw, 68px); font-weight: 900; line-height: 1; letter-spacing: -1px; margin-top: 6px; }
+  .h { font-size: 26px; font-weight: 900; line-height: 1.1; margin-top: 6px; }
+  .unit { font-size: 21px; font-weight: 700; }
+  .body { color: var(--dim); margin-top: 6px; }
+  .rows { margin-top: 22px; }
+  .row { display: flex; align-items: center; padding: 7px 0; }
+  .row i { width: 8px; height: 8px; border-radius: 2px; margin-right: 10px; flex: none; }
+  .row span { flex: 1; color: var(--dim); }
+  .row b { font-size: 18px; }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
+  .tile { background: var(--tile); border-radius: 14px; padding: 12px; }
+  .tile small { color: var(--dim); font-size: 12px; display: block; }
+  .tile b { font-size: 22px; font-weight: 900; display: block; margin-top: 2px; }
+  .tile em { color: var(--dim); font-size: 11px; font-style: normal; }
+  .chart { margin-top: 16px; position: relative; }
+  .cap { font-size: 13px; font-weight: 600; min-height: 19px; }
+  .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+  header svg { width: 26px; height: 26px; flex: none; }
+  svg text { fill: var(--dim); font-size: 10px; font-family: inherit; }
+  .legend { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--dim); margin-top: 10px; }
+  .legend i { width: 11px; height: 11px; border-radius: 2px; display: inline-block; }
+  #tip {
+    position: fixed; pointer-events: none; z-index: 10; background: #fff; color: #000; font-size: 12px; font-weight: 600;
+    padding: 6px 9px; border-radius: 8px; opacity: 0; transition: opacity .12s; white-space: nowrap;
+  }
+  .cta { display: inline-block; margin-top: 18px; background: var(--ink); color: #000; font-weight: 800; padding: 13px 20px; border-radius: 999px; text-decoration: none; }
+  .note { color: var(--dim); font-size: 12px; margin-top: 14px; }
+  .empty { max-width: 420px; padding: 120px 24px; }
+  .bg1 { background: linear-gradient(#1A1037, #07060F); } .bg2 { background: linear-gradient(#0B2A1A, #07110C); }
+  .bg3 { background: linear-gradient(#2B1A05, #120A02); } .bg4 { background: linear-gradient(#3A0A22, #12040B); }
+  .bg5 { background: linear-gradient(#0D1117, #05080C); } .bg6 { background: linear-gradient(#102B2A, #051010); }
+  .bg7 { background: linear-gradient(#2E2205, #100B02); } .bg8 { background: linear-gradient(#0A1F3A, #040A14); }
+  .bg9 { background: linear-gradient(#0E2B12, #051007); } .bg10 { background: linear-gradient(#35140A, #120603); }
+  .bg11 { background: linear-gradient(#1F1240, #0A0616); }
+</style>
+</head>
+<body>
+<header>
+  <svg width="26" height="26" viewBox="0 0 108 108" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7C5CFF"/><stop offset="1" stop-color="#FF5C8A"/></linearGradient></defs><rect width="108" height="108" rx="30" fill="url(#lg)"/><path d="M33 42L42.5 68L54 47L65.5 68L75 42" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="33" cy="42" r="5.5" fill="#fff"/><circle cx="75" cy="36" r="6" fill="none" stroke="#fff" stroke-width="3.2"/></svg>
+  <b>FitWrapped</b><span id="hl"></span>
+  <a href="https://github.com/Mr-Destructive/fitwrapped/releases">Get the app</a>
+</header>
+<main id="app"></main>
+<div id="tip" role="tooltip"></div>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const fmt = (n) => Math.round(n).toLocaleString("en-US");
+const compact = (n) => n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e4 ? (n % 1000 === 0 ? n / 1000 + "K" : (n / 1e3).toFixed(1) + "K") : fmt(n);
+const pct = (x) => Math.round(x * 100) + "%";
+const dur = (m) => { m = Math.round(m); const h = Math.floor(m / 60); return h >= 100 ? fmt(h) + "h" : h ? `${h}h ${m % 60}m` : `${m}m`; };
+const pace = (p) => { const s = Math.round(p * 60); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} /km`; };
+const hour = (h) => h === 0 ? "12 AM" : h < 12 ? h + " AM" : h === 12 ? "12 PM" : (h - 12) + " PM";
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const DOW = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+const DOWF = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+const RAMP = ["rgba(255,255,255,.12)", "#0E4429", "#006D32", "#26A641", "#39D353"];
+const parseDate = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+const pretty = (s) => { const d = parseDate(s); return `${DOW[(d.getUTCDay() + 6) % 7]}, ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; };
+
+async function decode(hash) {
+  let b64 = hash.replace(/-/g, "+").replace(/_/g, "/");
+  b64 += "=".repeat((4 - b64.length % 4) % 4);
+  const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return JSON.parse(await new Response(stream).text());
+}
+
+// ---- Tooltip (hover on desktop, tap on touch) ----
+const tip = $("#tip");
+function showTip(e, text) {
+  tip.textContent = text;
+  const x = e.clientX ?? e.touches?.[0]?.clientX ?? 0, y = e.clientY ?? e.touches?.[0]?.clientY ?? 0;
+  tip.style.left = Math.min(x + 12, innerWidth - tip.offsetWidth - 8) + "px";
+  tip.style.top = (y - 36) + "px";
+  tip.style.opacity = 1;
+}
+document.addEventListener("pointerover", (e) => { const t = e.target.closest("[data-tip]"); if (t) showTip(e, t.dataset.tip); });
+document.addEventListener("pointermove", (e) => { const t = e.target.closest("[data-tip]"); if (t) showTip(e, t.dataset.tip); else tip.style.opacity = 0; });
+document.addEventListener("scroll", () => (tip.style.opacity = 0), { passive: true });
+
+// ---- Charts (single hue each, thin rounded bars, peak highlighted) ----
+function bars(values, labels, color, tips, { h = 180, showLabel = () => true } = {}) {
+  const W = 360, plotH = h - 18, max = Math.max(...values, 1e-9), slot = W / values.length, gap = 2, bw = Math.max(1, slot - gap);
+  const peak = values.indexOf(Math.max(...values));
+  let s = `<svg viewBox="0 0 ${W} ${h}" role="img"><line x1="0" x2="${W}" y1="${plotH}" y2="${plotH}" stroke="var(--rule)"/>`;
+  values.forEach((v, i) => {
+    const bh = v / max * (plotH - 4), x = i * slot + gap / 2, r = Math.min(4, bw / 2, bh);
+    const fill = i === peak ? color : color + "6B";
+    s += `<g data-tip="${esc(tips[i])}"><rect x="${i * slot}" y="0" width="${slot}" height="${plotH}" fill="transparent"/>`;
+    if (bh > 0) s += `<path d="M${x},${plotH} V${plotH - bh + r} Q${x},${plotH - bh} ${x + r},${plotH - bh} H${x + bw - r} Q${x + bw},${plotH - bh} ${x + bw},${plotH - bh + r} V${plotH} Z" fill="${fill}"/>`;
+    s += `</g>`;
+    if (showLabel(i)) s += `<text x="${x + bw / 2}" y="${h - 3}" text-anchor="middle">${esc(labels[i])}</text>`;
+  });
+  return s + "</svg>";
+}
+
+function quartiles(days) {
+  const s = days.filter((d) => d >= 0).sort((a, b) => a - b);
+  return s.length ? [s[s.length >> 2], s[s.length >> 1], s[(s.length * 3) >> 2]] : [0, 0, 0];
+}
+const level = (v, q) => v < 0 ? 0 : v <= q[0] ? 1 : v <= q[1] ? 2 : v <= q[2] ? 3 : 4;
+
+function calendars(D) {
+  const q = quartiles(D.d), start = parseDate(D.s), byMonth = new Map();
+  D.d.forEach((v, i) => {
+    const d = new Date(start.getTime() + i * 864e5), key = d.getUTCFullYear() * 12 + d.getUTCMonth();
+    if (!byMonth.has(key)) byMonth.set(key, []);
+    byMonth.get(key).push([d, v]);
+  });
+  const months = [...byMonth.values()], cols = 3, rows = Math.ceil(months.length / cols);
+  const W = 360, bw = W / cols, cell = (bw - 12) / 7, bh = 16 + cell * 6 + 10;
+  let s = `<svg viewBox="0 0 ${W} ${rows * bh}" role="img" aria-label="Daily steps calendar">`;
+  months.forEach((ds, mi) => {
+    const ox = (mi % cols) * bw, oy = Math.floor(mi / cols) * bh, first = ds[0][0];
+    const firstDow = (new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), 1)).getUTCDay() + 6) % 7;
+    s += `<text x="${ox}" y="${oy + 10}">${MON[first.getUTCMonth()]}</text>`;
+    ds.forEach(([d, v]) => {
+      const idx = firstDow + d.getUTCDate() - 1;
+      const t = `${DOW[(d.getUTCDay() + 6) % 7]} ${d.getUTCDate()} ${MON[d.getUTCMonth()]}: ${v < 0 ? "no data" : fmt(v) + " steps"}`;
+      s += `<rect data-tip="${t}" x="${ox + (idx % 7) * cell}" y="${oy + 16 + Math.floor(idx / 7) * cell}" width="${cell - 2}" height="${cell - 2}" rx="2" fill="${RAMP[level(v, q)]}"/>`;
+    });
+  });
+  return s + "</svg>";
+}
+
+function strip(D) {
+  const q = quartiles(D.d), off = (parseDate(D.s).getUTCDay() + 6) % 7, weeks = Math.ceil((off + D.d.length) / 7), c = 360 / weeks;
+  let s = `<svg viewBox="0 0 360 ${c * 7}" role="img" aria-label="Year at a glance">`;
+  D.d.forEach((v, i) => { const k = off + i; s += `<rect x="${Math.floor(k / 7) * c}" y="${(k % 7) * c}" width="${c * .82}" height="${c * .82}" rx="${c * .2}" fill="${RAMP[level(v, q)]}"/>`; });
+  return s + "</svg>";
+}
+
+const row = (label, value, color) => `<div class="row"><i style="background:${color}"></i><span>${esc(label)}</span><b>${esc(value)}</b></div>`;
+const tile = (label, value, sub) => `<div class="tile"><small>${esc(label)}</small><b>${esc(value)}</b>${sub ? `<em>${esc(sub)}</em>` : ""}</div>`;
+
+function render(D) {
+  const t = D.t, L = esc(D.l);
+  $("#hl").textContent = D.l;
+  document.title = `${D.l} · FitWrapped`;
+  const sec = (bg, html) => `<section class="${bg}" data-label="${L}">${html}</section>`;
+  const out = [];
+  const end = new Date(parseDate(D.s).getTime() + (D.d.length - 1) * 864e5).toISOString().slice(0, 10);
+
+  out.push(sec("bg1", `<div style="margin-top:auto"></div>
+    <div class="k">FitWrapped</div><div class="hero" style="color:var(--violet)">${L}</div>
+    <div class="h" style="font-size:24px;margin-top:14px">Every step, unwrapped.</div>
+    <div class="body">${pretty(D.s)} – ${pretty(end)}</div>
+    <div class="h" style="margin-top:36px;color:var(--ink)">${esc(t.persona)}</div><div class="body">${esc(t.blurb)}</div>
+    <div style="margin-top:auto" class="note">Scroll ↓</div>`));
+
+  out.push(sec("bg2", `<div class="k">This year they took</div><div class="hero" style="color:var(--green)">${fmt(t.steps)}</div><div class="unit">steps</div>
+    <div class="rows">${row("Days with Fit data", `${t.tracked} / ${t.days}`, "var(--green)")}${row("Distance covered", fmt(t.km) + " km", "var(--green)")}
+    ${t.walks ? row("Recorded walks", fmt(t.walks), "var(--green)") + row("Time on recorded walks", dur(t.walkMin), "var(--green)") : ""}
+    ${t.moveMin ? row("Time on their feet (est.)", dur(t.moveMin), "var(--green)") : ""}
+    ${t.kcal ? row("Calories burned", fmt(t.kcal) + " kcal", "var(--green)") : ""}
+    ${row("That's about", (t.km / 42.195).toFixed(1) + " marathons", "var(--green)")}</div>`));
+
+  out.push(sec("bg3", `<div class="k">On a typical day</div><div class="hero" style="color:var(--orange)">${fmt(t.avg)}</div><div class="unit">steps on average</div>
+    <div class="body">Median day: ${fmt(t.med)} steps.</div>
+    <div class="tiles">${tile("On their feet / day", t.moveMin ? dur(t.moveMin / Math.max(1, t.tracked)) : "—", "estimated")}${tile("Distance / day", t.avgKm.toFixed(1) + " km")}
+    ${tile("Average walk", t.walks ? dur(t.avgWalk) : "—")}${tile("Walking pace", t.pace ? pace(t.pace) : "—", t.pace ? (60 / t.pace).toFixed(1) + " km/h" : "")}
+    ${tile("Cadence", t.cad ? t.cad + " spm" : "—", "steps per minute")}${tile("Consistency", t.cons + "/100")}</div>`));
+
+  out.push(sec("bg4", `<div class="k">Highs and lows</div>
+    ${t.best ? `<div class="body" style="margin-top:12px">Biggest day</div><div class="hero" style="color:var(--pink)">${fmt(t.best[1])}</div><div style="font-weight:600">${pretty(t.best[0])} · ${(t.best[1] / Math.max(1, t.avg)).toFixed(1)}× average</div>` : ""}
+    <div class="rows">${t.bestWeek ? row(`Best 7 days (from ${pretty(t.bestWeek[0])})`, fmt(t.bestWeek[1]), "var(--pink)") : ""}
+    ${t.quiet ? row(`Quietest day · ${pretty(t.quiet[0])}`, fmt(t.quiet[1]), "var(--pink)") : ""}
+    ${row(`Days over ${compact(t.goal)}`, `${t.goalDays} (${Math.round(t.base)}%)`, "var(--pink)")}
+    ${row(`Longest ${compact(t.goal)} streak`, t.goalStreak + " days", "var(--pink)")}
+    ${row("Longest tracked streak", t.trackStreak + " days", "var(--pink)")}</div>`));
+
+  out.push(sec("bg5", `<div class="k">Every single day</div><div class="h" style="font-size:22px">${t.tracked} days with data, ${t.goalDays} over ${compact(t.goal)}</div>
+    <div class="chart">${calendars(D)}</div>
+    <div class="legend">No data <i style="background:${RAMP[0]}"></i>&nbsp;&nbsp; Less ${RAMP.slice(1).map((c) => `<i style="background:${c}"></i>`).join("")} More</div>`));
+
+  const months = D.m, peakM = months.reduce((a, b) => (b[2] > a[2] ? b : a), months[0]);
+  out.push(sec("bg6", `<div class="k">Month by month</div><div class="h">${esc(peakM[0])} was the month</div><div class="body">Average steps per tracked day. Hover or tap a bar.</div>
+    <div class="chart">${bars(months.map((m) => m[2]), months.map((m) => m[0][0]), "#2EE6C5", months.map((m) => `${m[0]}: ${fmt(m[2])}/day · ${m[1]} days tracked`), { h: 240 })}</div>`));
+
+  const half = t.h1 > 0 ? (t.h2 - t.h1) / t.h1 : 0;
+  out.push(sec("bg11", `<div class="k">The shape of the year</div>
+    <div class="h">${half > .05 ? `${pct(half)} more active in the second half` : half < -.05 ? `${pct(-half)} slower in the second half` : "Steady all year"}</div>
+    <div class="body">Second half vs first half: ${fmt(t.h2)} vs ${fmt(t.h1)} steps per tracked day.</div>
+    <div class="chart"><div class="cap" style="color:var(--dim);font-weight:400;font-size:12px">Year at a glance</div>${strip(D)}</div>`));
+
+  const hTot = D.h.reduce((a, b) => a + b, 0) || 1;
+  out.push(sec("bg7", `<div class="k">Their 24 hours</div><div class="h">${esc(t.rhythm)}, peaking at ${hour(t.peakHour)}</div><div class="body">Share of all steps by hour of day.</div>
+    <div class="chart">${bars(D.h.map((v) => v / hTot), D.h.map((_, i) => hour(i)), "#FFD43B", D.h.map((v, i) => `${hour(i)}–${hour((i + 1) % 24)}: ${pct(v / hTot)} of steps`), { h: 220, showLabel: (i) => i % 6 === 0 })}</div>`));
+
+  const bestD = D.w.indexOf(Math.max(...D.w));
+  out.push(sec("bg8", `<div class="k">Their week</div><div class="h">${DOWF[bestD]}s lead the week</div>
+    <div class="body">Weekdays ${fmt(t.wdAvg)} vs weekends ${fmt(t.weAvg)} steps per day.</div>
+    <div class="chart">${bars(D.w, DOW, "#4CB2FF", D.w.map((v, i) => `${DOW[i]}: ${fmt(v)}/day`), { h: 200 })}</div>`));
+
+  const DL = ["<2K", "2–5K", "5–7.5K", "7.5–10K", "10–15K", "15K+"];
+  out.push(sec("bg9", `<div class="k">How the days stack up</div><div class="h">Consistency score: ${t.cons}/100</div>
+    <div class="body">How many days fell into each step range.</div>
+    <div class="chart">${bars(D.x, DL, "#39D353", D.x.map((v, i) => `${DL[i]} steps: ${v} days`), { h: 200 })}</div>
+    ${t.stick != null ? `<div class="body" style="color:var(--ink);margin-top:16px">Momentum: after a ${compact(t.goal)} day, they hit it again the next day ${Math.round(t.stick)}% of the time (vs ${Math.round(t.base)}% on any day).</div>` : ""}`));
+
+  if (t.walks) {
+    const WL = ["<10", "10–20", "20–30", "30–45", "45–60", "60–90", "90+"];
+    out.push(sec("bg10", `<div class="k">Their walks</div><div class="h">${fmt(t.walks)} walks, ${dur(t.walkMin)} in total</div>
+      <div class="body">How long each walk lasted (minutes).</div>
+      <div class="chart">${bars(D.k, WL, "#FF8A3D", D.k.map((v, i) => `${WL[i]} min: ${v} walks`), { h: 200 })}</div>
+      <div class="tiles">${tile("Average walk", dur(t.avgWalk))}${tile("Pace", t.pace ? pace(t.pace) : "—")}</div>`));
+  }
+
+  out.push(sec("bg1", `<div class="k">Make your own</div><div class="h">Your year, unwrapped.</div>
+    <div class="body">FitWrapped reads Health Connect on your Android phone and builds your Wrapped entirely on-device.</div>
+    <div><a class="cta" href="https://github.com/Mr-Destructive/fitwrapped/releases">Get FitWrapped for Android</a></div>
+    <div class="note">This page was made from a link: the stats live in the part after <code>#</code>, which browsers never send to a server.</div>`));
+
+  $("#app").innerHTML = out.join("");
+}
+
+function landing(msg) {
+  $("#app").innerHTML = `<div class="empty"><div class="k">FitWrapped</div><div class="h" style="font-size:34px">A Wrapped for your walking.</div>
+    <div class="body">${msg || "Open a FitWrapped link to see someone's year — or make your own with the Android app."}</div>
+    <a class="cta" href="https://github.com/Mr-Destructive/fitwrapped/releases">Get FitWrapped for Android</a></div>`;
+}
+
+(async () => {
+  const hash = location.hash.slice(1);
+  if (!hash) return landing();
+  try { const D = await decode(hash); if (D.v !== 1) throw new Error("version"); render(D); }
+  catch (e) { console.error(e); landing("This link looks incomplete or comes from a newer version of the app."); }
+})();
+</script>
+</body>
+</html>

@@ -1,5 +1,7 @@
 # FitWrapped — Android app plan (v1)
 
+**Status (2026-12-13):** v0.2.0-beta shipped: full Wrapped (14 cards), image export (6 styles), web link viewer (GitHub Pages), custom date ranges. Next: real-device testing with friends, then caching and polish.
+
 A "Spotify Wrapped" for your fitness data. Install the app, grant Health Connect
 access, and get a year-in-review story. No exports, no accounts, no backend.
 
