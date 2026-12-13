@@ -1,0 +1,11 @@
+# signing secrets — never commit
+*.jks
+*.keystore
+keystore.properties
+# build / local
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
