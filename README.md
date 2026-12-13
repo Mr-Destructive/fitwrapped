@@ -2,7 +2,7 @@
 
 A Wrapped-style year in review for your walking, on Android. It reads Health Connect and does every calculation on your phone. No account and no backend.
 
-**Download:** [latest release](../../releases) · **Web viewer:** https://mr-destructive.github.io/fitwrapped/
+**Download:** [latest release](../../releases) · **Web viewer:** https://dev.meetgor.com/fitwrapped/
 
 ## What you get
 

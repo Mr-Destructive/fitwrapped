@@ -76,7 +76,7 @@ import java.util.zip.Deflater
 import java.util.zip.DeflaterOutputStream
 import kotlin.math.roundToInt
 
-const val WEB_VIEWER_URL = "https://mr-destructive.github.io/fitwrapped/"
+const val WEB_VIEWER_URL = "https://dev.meetgor.com/fitwrapped/"
 
 /** An export style: a fixed design size and what to draw. */
 class Flavour(val id: String, val name: String, val w: Dp, val h: Dp, val content: @Composable () -> Unit)
