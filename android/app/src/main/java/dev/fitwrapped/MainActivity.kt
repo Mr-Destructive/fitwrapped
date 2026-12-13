@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -126,10 +127,32 @@ private fun MainFlow(client: HealthConnectClient) {
     val ranges = remember { rangeOptions() }
     var range by remember { mutableStateOf(ranges.first()) }
 
-    val launcher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
-        granted = it
+    val context = LocalContext.current
+    var launchedAt by remember { mutableStateOf(0L) }
+    var showSettingsHint by remember { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { result ->
+        scope.launch {
+            granted = repo.grantedPermissions()
+            val stillMissing = STEPS_PERMISSION !in granted || HISTORY_PERMISSION !in granted
+            // Health Connect silently skips the prompt after earlier denials; the result then comes back
+            // almost instantly. In that case go straight to the app's Health Connect settings page.
+            val promptSkipped = System.currentTimeMillis() - launchedAt < 800
+            if (stillMissing && promptSkipped) openHealthConnectSettings(context)
+            showSettingsHint = stillMissing
+        }
     }
-    LaunchedEffect(Unit) { granted = repo.grantedPermissions() }
+    // Re-check whenever we come back to the app (e.g. from Health Connect settings).
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        scope.launch {
+            granted = repo.grantedPermissions()
+            if (STEPS_PERMISSION in granted && HISTORY_PERMISSION in granted) showSettingsHint = false
+        }
+        onPauseOrDispose { }
+    }
+    fun requestAccess() {
+        launchedAt = System.currentTimeMillis()
+        launcher.launch(ALL_PERMISSIONS)
+    }
     BackHandler(enabled = screen !is Screen.Start) { screen = Screen.Start }
 
     fun generate() {
@@ -155,7 +178,9 @@ private fun MainFlow(client: HealthConnectClient) {
             ranges = ranges,
             selected = range,
             onSelect = { range = it },
-            onGrant = { launcher.launch(ALL_PERMISSIONS) },
+            onGrant = ::requestAccess,
+            onOpenSettings = { openHealthConnectSettings(context) },
+            showSettingsHint = showSettingsHint,
             onGo = ::generate,
             onDemo = { screen = Screen.Wrapped(computeStats(demoYearData())) },
             onDataCheck = {
@@ -194,6 +219,8 @@ private fun StartScreen(
     selected: DateRange,
     onSelect: (DateRange) -> Unit,
     onGrant: () -> Unit,
+    onOpenSettings: () -> Unit,
+    showSettingsHint: Boolean,
     onGo: () -> Unit,
     onDemo: () -> Unit,
     onDataCheck: () -> Unit,
@@ -248,11 +275,29 @@ private fun StartScreen(
         AccessLine("Distance", DISTANCE_PERMISSION in granted)
         AccessLine("Workouts & walks", EXERCISE_PERMISSION in granted)
         AccessLine("Calories", CALORIES_PERMISSION in granted)
-        AccessLine("Past data (older than 30 days)", HISTORY_PERMISSION in granted)
+        AccessLine("Past data (older than 30 days)", HISTORY_PERMISSION in granted, onFix = if (hasSteps) onOpenSettings else null)
         AccessLine("Walk routes (for your map)", READ_ROUTES_PERMISSION in granted)
         Spacer(Modifier.height(12.dp))
       }
-        if (hasSteps && !ALL_PERMISSIONS.all { it in granted }) {
+        if (showSettingsHint) {
+            Column(
+                Modifier.fillMaxWidth().padding(bottom = 10.dp)
+                    .background(Color(0x1FFFFFFF), androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                    .padding(14.dp)
+            ) {
+                Text("Turn access on in Health Connect", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Health Connect stops asking once a permission has been declined. Open it, then go to " +
+                        "App permissions → FitWrapped. Turn on the data types, and under Additional access, " +
+                        "turn on \"Access past data\".",
+                    color = InkDim, fontSize = 13.sp, lineHeight = 18.sp,
+                )
+                TextButton(onClick = onOpenSettings, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                    Text("Open Health Connect settings →", color = Violet, fontWeight = FontWeight.Bold)
+                }
+            }
+        } else if (hasSteps && !ALL_PERMISSIONS.all { it in granted }) {
             TextButton(onClick = onGrant, modifier = Modifier.fillMaxWidth()) {
                 Text("Allow more data for more cards", color = InkDim)
             }
@@ -274,11 +319,34 @@ private fun StartScreen(
 }
 
 @Composable
-private fun AccessLine(label: String, ok: Boolean, required: Boolean = false) {
-    Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun AccessLine(label: String, ok: Boolean, required: Boolean = false, onFix: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(if (ok) "✓" else "○", color = if (ok) Green else InkDim, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.padding(start = 10.dp))
-        Text(label + if (required && !ok) " (required)" else "", color = if (ok) Ink else InkDim, fontSize = 14.sp)
+        Text(label + if (required && !ok) " (required)" else "", color = if (ok) Ink else InkDim, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        if (!ok && onFix != null) {
+            Text(
+                "Turn on", color = Violet, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable(onClick = onFix).padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Opens Health Connect's settings. Apps can't deep-link to their own permission page
+ * (that intent needs a system permission), so we guide the user from the home screen.
+ */
+fun openHealthConnectSettings(context: android.content.Context) {
+    android.widget.Toast.makeText(
+        context, "Tap App permissions → FitWrapped → Additional access", android.widget.Toast.LENGTH_LONG,
+    ).show()
+    val attempts = buildList {
+        add(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS))
+        add(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+    }
+    for (i in attempts) {
+        if (runCatching { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
     }
 }
 
