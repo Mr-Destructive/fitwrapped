@@ -60,13 +60,33 @@ import java.time.format.DateTimeFormatter
 
 private const val HC_PACKAGE = "com.google.android.apps.healthdata"
 
+/** A Takeout zip handed to us via "Open with" or the share sheet, waiting to be imported. */
+internal val incomingZip = androidx.compose.runtime.mutableStateOf<Uri?>(null)
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) handleIntent(intent)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Violet)) { App() }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        val uri = when (intent?.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> if (android.os.Build.VERSION.SDK_INT >= 33)
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            else -> null
+        }
+        if (uri != null) incomingZip.value = uri
     }
 }
 
@@ -76,13 +96,17 @@ private sealed interface Screen {
     data class Wrapped(val stats: WrappedStats) : Screen
     data class Report(val text: String?) : Screen
     data class Error(val message: String) : Screen
+    data object TakeoutGuide : Screen
+    data class Imported(val data: TakeoutData) : Screen
 }
 
-private fun rangeOptions(today: LocalDate = LocalDate.now()): List<DateRange> = listOf(
-    DateRange("${today.year}", LocalDate.of(today.year, 1, 1), today.plusDays(1)),
-    DateRange("${today.year - 1}", LocalDate.of(today.year - 1, 1, 1), LocalDate.of(today.year, 1, 1)),
-    DateRange("Last 12 months", today.minusDays(364), today.plusDays(1)),
-)
+private fun rangeOptions(firstYear: Int?, today: LocalDate = LocalDate.now()): List<DateRange> = buildList {
+    add(DateRange("${today.year}", LocalDate.of(today.year, 1, 1), today.plusDays(1)))
+    // Every earlier year we have data for (from a Takeout import), newest first; at least last year.
+    val oldest = minOf(firstYear ?: (today.year - 1), today.year - 1).coerceAtLeast(today.year - 8)
+    for (y in today.year - 1 downTo oldest) add(DateRange("$y", LocalDate.of(y, 1, 1), LocalDate.of(y + 1, 1, 1)))
+    add(DateRange("Last 12 months", today.minusDays(364), today.plusDays(1)))
+}
 
 @Composable
 private fun App() {
@@ -124,10 +148,38 @@ private fun MainFlow(client: HealthConnectClient) {
     val scope = rememberCoroutineScope()
     var screen by remember { mutableStateOf<Screen>(Screen.Start) }
     var granted by remember { mutableStateOf<Set<String>>(emptySet()) }
-    val ranges = remember { rangeOptions() }
-    var range by remember { mutableStateOf(ranges.first()) }
-
     val context = LocalContext.current
+    var takeout by remember { mutableStateOf<TakeoutData?>(null) }
+    LaunchedEffect(Unit) { takeout = withContext(Dispatchers.IO) { TakeoutStore.load(context) } }
+    val ranges = remember(takeout) { rangeOptions(takeout?.firstDay?.year) }
+    var range by remember { mutableStateOf(rangeOptions(null).first()) }
+
+    fun importZip(uri: Uri) {
+        screen = Screen.Loading("Opening your Google Fit export…")
+        scope.launch {
+            screen = try {
+                val data = withContext(Dispatchers.IO) {
+                    val input = context.contentResolver.openInputStream(uri) ?: error("Couldn't open the file")
+                    input.use { parseTakeoutZip(it) { msg -> scope.launch { screen = Screen.Loading(msg) } } }
+                        .also { TakeoutStore.save(context, it) }
+                }
+                takeout = data
+                Screen.Imported(data)
+            } catch (e: TakeoutFormatException) {
+                Screen.Error(e.message ?: "That doesn't look like a Google Fit export.")
+            } catch (e: Exception) {
+                Screen.Error("Couldn't read that file. Make sure it's the .zip from Google Takeout (${e.javaClass.simpleName}).")
+            }
+        }
+    }
+    val pickZip = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(::importZip)
+    }
+    val pendingZip = incomingZip.value
+    LaunchedEffect(pendingZip) {
+        pendingZip?.let { incomingZip.value = null; importZip(it) }
+    }
+
     var launchedAt by remember { mutableStateOf(0L) }
     var showSettingsHint by remember { mutableStateOf(false) }
     // Older Health Connect versions can't grant data older than 30 days at all.
@@ -167,7 +219,7 @@ private fun MainFlow(client: HealthConnectClient) {
         screen = Screen.Loading("Starting…")
         scope.launch {
             screen = try {
-                val data = repo.load(range) { msg -> screen = Screen.Loading(msg) }
+                val data = repo.load(range, takeout) { msg -> screen = Screen.Loading(msg) }
                 screen = Screen.Loading("Crunching the numbers…")
                 val stats = withContext(Dispatchers.Default) { computeStats(data) }
                 if (stats.trackedDays == 0) Screen.Error(
@@ -190,6 +242,12 @@ private fun MainFlow(client: HealthConnectClient) {
             onOpenSettings = { openHealthConnectSettings(context) },
             showSettingsHint = showSettingsHint,
             historySupported = historySupported,
+            takeout = takeout,
+            onFullHistory = { screen = Screen.TakeoutGuide },
+            onRemoveHistory = {
+                TakeoutStore.clear(context)
+                takeout = null
+            },
             onGo = ::generate,
             onDemo = { screen = Screen.Wrapped(computeStats(demoYearData())) },
             onDataCheck = {
@@ -212,6 +270,14 @@ private fun MainFlow(client: HealthConnectClient) {
             Text("Everything stays on your phone.", color = InkDim, fontSize = 13.sp)
         }
         is Screen.Wrapped -> WrappedScreen(s.stats, onBack = { screen = Screen.Start })
+        is Screen.TakeoutGuide -> TakeoutGuideScreen(
+            onBack = { screen = Screen.Start },
+            onPick = { pickZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
+        )
+        is Screen.Imported -> ImportedScreen(s.data) {
+            range = rangeOptions(s.data.firstDay?.year).first()
+            screen = Screen.Start
+        }
         is Screen.Report -> ReportScreen(s.text) { screen = Screen.Start }
         is Screen.Error -> Column(Modifier.safeDrawingPadding().padding(28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Headline("Hmm.", 32.sp)
@@ -231,6 +297,9 @@ private fun StartScreen(
     onOpenSettings: () -> Unit,
     showSettingsHint: Boolean,
     historySupported: Boolean,
+    takeout: TakeoutData?,
+    onFullHistory: () -> Unit,
+    onRemoveHistory: () -> Unit,
     onGo: () -> Unit,
     onDemo: () -> Unit,
     onDataCheck: () -> Unit,
@@ -278,6 +347,8 @@ private fun StartScreen(
             onDismiss = { picking = false },
             onPicked = { onSelect(it); picking = false },
         )
+        Spacer(Modifier.height(22.dp))
+        FullHistoryCard(takeout, onFullHistory, onRemoveHistory)
         Spacer(Modifier.height(24.dp))
 
         Kicker("Access")
@@ -440,5 +511,138 @@ private fun InfoBox(title: String, text: String) {
         Text(title, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(4.dp))
         Text(text, color = InkDim, fontSize = 13.sp, lineHeight = 18.sp)
+    }
+}
+
+private val historyFmt = DateTimeFormatter.ofPattern("d MMM yyyy")
+private const val TAKEOUT_FIT_URL = "https://takeout.google.com/settings/takeout/custom/fit"
+
+@Composable
+private fun FullHistoryCard(takeout: TakeoutData?, onFullHistory: () -> Unit, onRemove: () -> Unit) {
+    Kicker("Full history")
+    Spacer(Modifier.height(8.dp))
+    Column(
+        Modifier.fillMaxWidth()
+            .background(Color(0x14FFFFFF), androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+            .padding(16.dp)
+    ) {
+        if (takeout == null) {
+            Text("Missing your older years?", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Google Fit only copies about a month into Health Connect. Bring in everything since you started " +
+                    "using Fit with a one-time export from Google — read on your phone, never uploaded.",
+                color = InkDim, fontSize = 13.sp, lineHeight = 18.sp,
+            )
+            Spacer(Modifier.height(12.dp))
+            Button(
+                onClick = onFullHistory,
+                colors = ButtonDefaults.buttonColors(containerColor = Violet, contentColor = Color.Black),
+            ) { Text("Get my full history", fontWeight = FontWeight.Bold) }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("✓", color = Green, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.padding(start = 8.dp))
+                Text("Google Fit history imported", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "${takeout.firstDay?.format(historyFmt)} – ${takeout.lastDay?.format(historyFmt)} · " +
+                    "${fmtInt(takeout.dayCount.toLong())} days · ${fmtInt(takeout.sessions.size.toLong())} workouts",
+                color = InkDim, fontSize = 13.sp,
+            )
+            Row {
+                TextButton(onClick = onFullHistory, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                    Text("Update", color = Violet)
+                }
+                Spacer(Modifier.padding(start = 16.dp))
+                TextButton(onClick = onRemove, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                    Text("Remove", color = InkDim)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TakeoutGuideScreen(onBack: () -> Unit, onPick: () -> Unit) {
+    val context = LocalContext.current
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 12.dp)) {
+        TextButton(onClick = onBack, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+            Text("← Back", color = InkDim)
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Spacer(Modifier.height(8.dp))
+            Headline("Bring in your full Google Fit history", 26.sp)
+            Spacer(Modifier.height(8.dp))
+            Body("Google keeps your older Fit data in its cloud, where no app can read it. Google Takeout hands you a copy. You only do this once.")
+            Spacer(Modifier.height(24.dp))
+            GuideStep(1, "Ask Google for your Fit data",
+                "Fit is already selected. Tap Next step, keep \"Send download link via email\" and .zip, then Create export. It's usually ready in a few minutes.") {
+                OutlinedButtonLike("Open Google Takeout") {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(TAKEOUT_FIT_URL))) }
+                }
+            }
+            GuideStep(2, "Download it on this phone", "Open the email from Google and tap Download your files. Sign in again if Google asks.")
+            GuideStep(3, "Open it with FitWrapped", "Tap the downloaded file and choose FitWrapped — or pick it here.") {
+                Button(
+                    onClick = onPick,
+                    colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Color.Black),
+                ) { Text("Choose the zip", fontWeight = FontWeight.Bold) }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "The zip is read on your phone and only your step, distance and workout history is kept. Nothing is uploaded.",
+                color = InkDim, fontSize = 12.sp, lineHeight = 17.sp,
+            )
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun GuideStep(n: Int, title: String, text: String, action: (@Composable () -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 22.dp)) {
+        Box(
+            Modifier.padding(top = 2.dp).background(Violet, androidx.compose.foundation.shape.CircleShape)
+                .padding(horizontal = 9.dp, vertical = 3.dp)
+        ) { Text("$n", color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Black) }
+        Spacer(Modifier.padding(start = 14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text(text, color = InkDim, fontSize = 14.sp, lineHeight = 20.sp)
+            if (action != null) { Spacer(Modifier.height(10.dp)); action() }
+        }
+    }
+}
+
+@Composable
+private fun OutlinedButtonLike(label: String, onClick: () -> Unit) {
+    androidx.compose.material3.OutlinedButton(onClick = onClick) { Text(label, color = Ink) }
+}
+
+@Composable
+private fun ImportedScreen(data: TakeoutData, onDone: () -> Unit) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(28.dp)) {
+        Spacer(Modifier.weight(1f))
+        Text("✓", color = Green, fontSize = 48.sp, fontWeight = FontWeight.Black)
+        Spacer(Modifier.height(8.dp))
+        Headline("Your history is in", 30.sp)
+        Spacer(Modifier.height(10.dp))
+        Body(
+            "${fmtInt(data.dayCount.toLong())} days of steps from ${data.firstDay?.format(historyFmt)} to " +
+                "${data.lastDay?.format(historyFmt)}, and ${fmtInt(data.sessions.size.toLong())} workouts" +
+                (if (data.sessions.any { it.route.isNotEmpty() }) ", including GPS routes." else "."),
+            Ink,
+        )
+        Spacer(Modifier.height(8.dp))
+        Body("It's saved on this phone, so every year is ready to unwrap. Health Connect keeps filling in new days.")
+        Spacer(Modifier.weight(1f))
+        Button(
+            onClick = onDone,
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Color.Black),
+        ) { Text("Choose a year", fontSize = 17.sp, fontWeight = FontWeight.Bold) }
     }
 }

@@ -93,7 +93,7 @@ class HealthRepository(private val client: HealthConnectClient) {
 
     suspend fun grantedPermissions(): Set<String> = client.permissionController.getGrantedPermissions()
 
-    suspend fun load(range: DateRange, onProgress: (String) -> Unit): YearData {
+    suspend fun load(range: DateRange, takeout: TakeoutData?, onProgress: (String) -> Unit): YearData {
         val zone = ZoneId.systemDefault()
         val granted = grantedPermissions()
         val hasDistance = DISTANCE_PERMISSION in granted
@@ -174,12 +174,10 @@ class HealthRepository(private val client: HealthConnectClient) {
 
         // 3. Steps by hour of day, from the same per-day records.
         onProgress("Finding your daily rhythm…")
-        val stepsByHour = LongArray(24)
-        val byWeekdayHour = Array(7) { LongArray(24) }
+        val hcHourByDay = HashMap<LocalDate, LongArray>()
         for (r in steps) {
             val t = r.startTime.atZone(zone)
-            stepsByHour[t.hour] += r.count
-            byWeekdayHour[t.dayOfWeek.value - 1][t.hour] += r.count
+            hcHourByDay.getOrPut(t.toLocalDate()) { LongArray(24) }[t.hour] += r.count
         }
 
         onProgress("Counting time on your feet…")
@@ -217,10 +215,46 @@ class HealthRepository(private val client: HealthConnectClient) {
             }
         }
 
+        // 5. Google Fit history imported from Takeout. Per day, keep whichever source saw more steps,
+        //    so the overlap with Health Connect is never double-counted.
+        val fromTakeout = HashSet<LocalDate>()
+        val mergedDays = days.map { hc ->
+            val t = takeout?.days?.get(hc.date)
+            if (t != null && t.steps > hc.steps) {
+                fromTakeout += hc.date
+                DayStat(hc.date, t.steps, maxOf(hc.distanceM, t.distanceM), maxOf(hc.kcal, t.kcal), hasData = true)
+            } else hc
+        }
+        if (fromTakeout.isNotEmpty()) sources += "Google Fit history (Takeout)"
+        val stepsByHour = LongArray(24)
+        val byWeekdayHour = Array(7) { LongArray(24) }
+        for (d in mergedDays) {
+            val q = takeout?.days?.get(d.date)?.quarters
+            val hours = if (d.date in fromTakeout) q?.let { LongArray(24) { h -> q[h * 4] + q[h * 4 + 1] + q[h * 4 + 2] + q[h * 4 + 3] } }
+            else hcHourByDay[d.date]
+            hours?.forEachIndexed { h, v ->
+                stepsByHour[h] += v
+                byWeekdayHour[d.date.dayOfWeek.value - 1][h] += v
+            }
+        }
+        for (d in fromTakeout) {
+            val t = takeout!!.days.getValue(d)
+            moving[d] = if (t.activeMinutes > 0) t.activeMinutes else t.steps / 100.0
+        }
+        takeout?.sessions?.let { ts ->
+            val from = range.start.atStartOfDay(zone).toInstant()
+            val to = range.endExclusive.atStartOfDay(zone).toInstant()
+            val hcStarts = sessions.map { it.start }
+            sessions += ts.filter { s ->
+                s.start >= from && s.start < to && hcStarts.none { Duration.between(it, s.start).abs().toMinutes() < 3 }
+            }
+        }
+        val firstImported = takeout?.firstDay
+
         return YearData(
             range = range,
             zone = zone,
-            days = days,
+            days = mergedDays,
             stepsByHour = stepsByHour,
             stepsByWeekdayHour = byWeekdayHour,
             hasCalories = hasCalories,
@@ -229,7 +263,7 @@ class HealthRepository(private val client: HealthConnectClient) {
             routeAccess = if (READ_ROUTES_PERMISSION in granted) RouteAccess.GRANTED else RouteAccess.NOT_GRANTED,
             sessionsNeedingRouteConsent = consentNeeded,
             sources = sources,
-            historyLimited = HISTORY_PERMISSION !in granted,
+            historyLimited = HISTORY_PERMISSION !in granted && (firstImported == null || firstImported > range.start),
         )
     }
 

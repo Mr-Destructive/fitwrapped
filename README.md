@@ -37,6 +37,15 @@ The app has no internet permission. Health data is read from Health Connect, pro
 
 No data yet? Tap **Preview with demo data**. If Google Fit is your tracker, turn on Health Connect sync in Google Fit's settings first.
 
+### Your full Google Fit history
+
+Google Fit only copies about a month into Health Connect, and no app can read the rest directly. **Get my full history** walks you through a one-time Google Takeout export: it opens Takeout with only Fit selected, then you open the downloaded zip with FitWrapped. The zip is parsed on the phone and kept there:
+- daily totals
+- 15-minute step detail
+- every workout with its GPS route
+
+Every past year becomes available to unwrap. Health Connect keeps adding new days, and each day uses whichever source recorded more, so nothing is double-counted.
+
 ## Build
 
 ```sh
